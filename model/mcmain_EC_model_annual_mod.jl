@@ -102,8 +102,8 @@ function Initialize(base::Int64)
     ex_cap = Array{Float64}(zeros(prim.n_periods, prim.n_firms)) # initial export capital
     ϵ = Array{Float64}(ones(prim.n_periods, prim.n_firms, prim.n_sims)) # initial ϵ
     Q = Array{Float64}(ones(prim.n_periods, prim.n_sims)) # initial Q
-    ϵ_experiment = Array{Float64}(ones(prim.n_periods_experiment+100, prim.n_firms)) # initial ϵ
-    Q_experiment = Array{Float64}(ones(prim.n_periods_experiment+100)) # initial Q
+    ϵ_experiment = Array{Float64}(ones(prim.n_periods_experiment, prim.n_firms)) # initial ϵ
+    Q_experiment = Array{Float64}(ones(prim.n_periods_experiment)) # initial Q
     τ = 0.0 # initial τ (no tariffs)
     if base == 1
         C_star = 0.14822662063483324
@@ -157,21 +157,11 @@ function Initialize(base::Int64)
     tauchen_trans_e = tauchen_res_e.p
 
     # Generate the random shocks for Q and ϵ
-    shocks_Q = zeros(prim.n_periods+100, prim.n_sims)
-    shocks_ϵ = zeros(prim.n_periods+100, prim.n_firms, prim.n_sims)
+    shocks_Q = zeros(prim.n_periods, prim.n_sims)
+    shocks_ϵ = zeros(prim.n_periods, prim.n_firms, prim.n_sims)
     for k = 1:prim.n_sims
         Random.seed!(k)
         for i = 2:prim.n_periods
-            shocks_Q[i,k] = rand(Normal(0, 1))
-            for j = 1:prim.n_firms
-                shocks_ϵ[i,j,k] = rand(Normal(0,1))
-            end
-        end
-    end
-
-    for k = 1:prim.n_sims
-        Random.seed!(k)
-        for i = prim.n_periods+1:prim.n_periods+100
             shocks_Q[i,k] = rand(Normal(0, 1))
             for j = 1:prim.n_firms
                 shocks_ϵ[i,j,k] = rand(Normal(0,1))
@@ -1046,7 +1036,7 @@ function dynamic_probit(prim::Primitives, firms_export_decisions, firms_capital_
     end
 end
 
-function tariff_experiment(prim::Primitives, res::Results, tariff::Int64, solve::Int64, filename::AbstractString, length::Int64)
+function tariff_experiment(prim::Primitives, res::Results, tariff::Int64, solve::Int64, filename::AbstractString, length::Int64, post::Int64, lvec::Int64)
     Random.seed!(17)
     @unpack Q_grid, ϵ_grid, n_periods_experiment, n_firms, n_sims, ρ_q, σ_q = prim #unpack primitives
     @unpack Q_experiment, ϵ_experiment, n_prev_ex, ex_cap, ρ_e, σ_e, shocks_Q, shocks_ϵ = res #unpack results
@@ -1097,15 +1087,15 @@ function tariff_experiment(prim::Primitives, res::Results, tariff::Int64, solve:
         tariff_k_func = load_object("./model/objects/tariff_k_func_$filename.jld2")
     end
 
-    firms_export_capital = ones(n_periods_experiment, n_firms, n_sims)
-    firms_export_decisions = zeros(n_periods_experiment, n_firms, n_sims)
-    firms_labor_decisions = ones(n_periods_experiment, n_firms, n_sims)
-    firms_capital_decisions = ones(n_periods_experiment, n_firms, n_sims)
-    firms_sales_non_exporter = zeros(n_periods_experiment, n_firms, n_sims)
-    firms_sales = zeros(n_periods_experiment, n_firms, n_sims)
-    firms_export_sales = zeros(n_periods_experiment, n_firms, n_sims)
-    firms_sunk_cost_spending = zeros(n_periods_experiment, n_firms, n_sims)
-    firms_profits = zeros(n_periods_experiment, n_firms, n_sims)
+    firms_export_capital = ones(lvec, n_firms, n_sims)
+    firms_export_decisions = zeros(lvec, n_firms, n_sims)
+    firms_labor_decisions = ones(lvec, n_firms, n_sims)
+    firms_capital_decisions = ones(lvec, n_firms, n_sims)
+    firms_sales_non_exporter = zeros(lvec, n_firms, n_sims)
+    firms_sales = zeros(lvec, n_firms, n_sims)
+    firms_export_sales = zeros(lvec, n_firms, n_sims)
+    firms_sunk_cost_spending = zeros(lvec, n_firms, n_sims)
+    firms_profits = zeros(lvec, n_firms, n_sims)
 
     for k = 1:n_sims
         Random.seed!(k)
@@ -1123,9 +1113,6 @@ function tariff_experiment(prim::Primitives, res::Results, tariff::Int64, solve:
             end
 
             Q_experiment[i] = exp(ρ_q*log(Q_experiment[i-1]) + shocks_Q[i,k]*σ_q)
-            if Q_experiment[i] > 3
-                Q_experiment[i] == 3
-            end
             Q_index = findmin(abs.(Q_experiment[i] .- Q_grid))[2]
             Q_experiment[i] = Q_grid[Q_index]
 
@@ -1135,20 +1122,25 @@ function tariff_experiment(prim::Primitives, res::Results, tariff::Int64, solve:
                 ϵ_index = findmin(abs.(ϵ_experiment[i,j] .- ϵ_grid))[2]
                 ϵ_experiment[i,j] = ϵ_grid[ϵ_index]
 
-                if i >= prim.n_periods-51 && i < prim.n_periods-51+length
+                if i >= prim.n_periods-post && i < prim.n_periods-post+length
                     firms_export_decisions[i_mod,j,k] = tariff_ex_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
                 else
                     firms_export_decisions[i_mod,j,k] = normal_ex_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
                 end
                 
-                if firms_export_decisions[i_mod,j,k] == 0 && firms_export_capital[i_mod_minus_1,j,k] > 1
-                    firms_export_capital[i_mod,j,k] = firms_export_capital[i_mod_minus_1,j,k] - 1
+                if firms_export_decisions[i_mod,j,k] == 0 
+                    if firms_export_capital[i_mod_minus_1,j,k] > 1
+                        firms_export_capital[i_mod,j,k] = firms_export_capital[i_mod_minus_1,j,k] - 1
+                    else
+                        firms_export_capital[i_mod,j,k] = 1
+                    end
+                    firms_sunk_cost_spending[i_mod,j,k] = 0
                 elseif firms_export_decisions[i_mod,j,k] == 1
                     firms_export_capital[i_mod,j,k] = n_prev_ex
                     firms_sunk_cost_spending[i_mod,j,k] = (1-res.prev_ex_grid[floor(Int, firms_export_capital[i_mod_minus_1,j,k])])*res.FC_0
                 end
                 
-                if i >= prim.n_periods-51 && i < prim.n_periods-51+length
+                if i >= prim.n_periods-post && i < prim.n_periods-post+length
                     res.τ = tariff/100
                     firms_labor_decisions[i_mod,j,k] = tariff_n_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
                     firms_capital_decisions[i_mod,j,k] = tariff_k_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
@@ -1241,7 +1233,7 @@ end
 
 # end
 
-function export_experience_experiment(prim::Primitives, res::Results, filename::AbstractString)
+function export_experience_experiment(prim::Primitives, res::Results, filename::AbstractString, post::Int64, lvec::Int64)
     Random.seed!(17)
     @unpack Q_grid, ϵ_grid, n_periods_experiment, n_firms, n_sims, ρ_q, σ_q = prim #unpack primitives
     @unpack Q_experiment, ϵ_experiment, n_prev_ex, ex_cap, ρ_e, σ_e, shocks_Q, shocks_ϵ = res #unpack results
@@ -1251,22 +1243,32 @@ function export_experience_experiment(prim::Primitives, res::Results, filename::
     normal_n_func = load_object("./model/objects/normal_n_func_$filename.jld2")
     normal_k_func = load_object("./model/objects/normal_k_func_$filename.jld2")
 
-    firms_export_capital = ones(n_periods_experiment+100, n_firms, n_sims)
-    firms_export_decisions = zeros(n_periods_experiment+100, n_firms, n_sims)
-    firms_labor_decisions = ones(n_periods_experiment+100, n_firms, n_sims)
-    firms_capital_decisions = ones(n_periods_experiment+100, n_firms, n_sims)
-    firms_sales_non_exporter = zeros(n_periods_experiment+100, n_firms, n_sims)
-    firms_sales = zeros(n_periods_experiment+100, n_firms, n_sims)
-    firms_export_sales = zeros(n_periods_experiment+100, n_firms, n_sims)
+    firms_export_capital = ones(lvec, n_firms, n_sims)
+    firms_export_decisions = zeros(lvec, n_firms, n_sims)
+    firms_labor_decisions = ones(lvec, n_firms, n_sims)
+    firms_capital_decisions = ones(lvec, n_firms, n_sims)
+    firms_sales_non_exporter = zeros(lvec, n_firms, n_sims)
+    firms_sales = zeros(lvec, n_firms, n_sims)
+    firms_export_sales = zeros(lvec, n_firms, n_sims)
+    firms_sunk_cost_spending = zeros(lvec, n_firms, n_sims)
+    firms_profits = zeros(lvec, n_firms, n_sims)
 
     for k = 1:n_sims
         Random.seed!(k)
         for i = 2:n_periods_experiment+100
+
+            i_mod = i % 100
+            if i_mod == 0
+                i_mod = 100
+            end
+
+            if i_mod == 1
+                i_mod_minus_1 = 100
+            else
+                i_mod_minus_1 = i_mod-1
+            end
             
             Q_experiment[i] = exp(ρ_q*log(Q_experiment[i-1]) + shocks_Q[i,k]*σ_q)
-            if Q_experiment[i] > 3
-                Q_experiment[i] == 3
-            end
             Q_index = findmin(abs.(Q_experiment[i] .- Q_grid))[2]
             Q_experiment[i] = Q_grid[Q_index]
 
@@ -1276,11 +1278,17 @@ function export_experience_experiment(prim::Primitives, res::Results, filename::
                 ϵ_index = findmin(abs.(ϵ_experiment[i,j] .- ϵ_grid))[2]
                 ϵ_experiment[i,j] = ϵ_grid[ϵ_index]
                 
-                firms_export_decisions[i,j,k] = normal_ex_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i-1,j,k])]
-                if firms_export_decisions[i,j,k] == 0 && firms_export_capital[i-1,j,k] > 1
-                    firms_export_capital[i,j,k] = firms_export_capital[i-1,j,k] - 1
-                elseif firms_export_decisions[i,j,k] == 1
-                    firms_export_capital[i,j,k] = n_prev_ex
+                firms_export_decisions[i_mod,j,k] = normal_ex_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
+                if firms_export_decisions[i_mod,j,k] == 0 
+                    if firms_export_capital[i_mod_minus_1,j,k] > 1
+                        firms_export_capital[i_mod,j,k] = firms_export_capital[i_mod_minus_1,j,k] - 1
+                    else
+                        firms_export_capital[i_mod,j,k] = 1
+                    end
+                    firms_sunk_cost_spending[i_mod,j,k] = 0
+                elseif firms_export_decisions[i_mod,j,k] == 1
+                    firms_export_capital[i_mod,j,k] = n_prev_ex
+                    firms_sunk_cost_spending[i_mod,j,k] = (1-res.prev_ex_grid[floor(Int, firms_export_capital[i_mod_minus_1,j,k])])*res.FC_0
                 end
                 
                 firms_labor_decisions[i,j,k] = normal_n_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i-1,j,k])]
@@ -1288,15 +1296,25 @@ function export_experience_experiment(prim::Primitives, res::Results, filename::
                 firms_sales[i,j,k] = total_revenue(prim, res, [firms_labor_decisions[i,j,k] firms_capital_decisions[i,j,k] firms_export_decisions[i,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
                 firms_export_sales[i,j,k] = export_revenue(prim, res, [firms_labor_decisions[i,j,k] firms_capital_decisions[i,j,k] firms_export_decisions[i,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
 
+
+                firms_labor_decisions[i_mod,j,k] = normal_n_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
+                firms_capital_decisions[i_mod,j,k] = normal_k_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
+                firms_sales_non_exporter[i_mod,j,k] = domestic_revenue(prim, res, [firms_labor_decisions[i_mod,j,k] firms_capital_decisions[i_mod,j,k] firms_export_decisions[i_mod,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
+                firms_sales[i_mod,j,k] = total_revenue(prim, res, [firms_labor_decisions[i_mod,j,k] firms_capital_decisions[i_mod,j,k] firms_export_decisions[i_mod,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
+                firms_export_sales[i_mod,j,k] = export_revenue(prim, res, [firms_labor_decisions[i_mod,j,k] firms_capital_decisions[i_mod,j,k] firms_export_decisions[i_mod,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
+
+                # x[1] is labor choice, x[2] is capital, x[3] is export decision, x[4] is productivity, and x[5] is export capital, x[6] is Q, x[7] is FC_0, x[8] is FC_1
+                firms_profits[i_mod,j,k] = profit_func(prim, res, [firms_labor_decisions[i_mod,j,k] firms_capital_decisions[i_mod,j,k] firms_export_decisions[i_mod,j,k] ϵ_grid[ϵ_index] res.prev_ex_grid[floor(Int, firms_export_capital[i_mod_minus_1,j,k])] Q_grid[Q_index] res.FC_0 res.FC_1])
+
                 # After choices are made, export capital of everyone decays to 0 in period 106 and we continue
-                if i == prim.n_periods-12
-                    firms_export_capital[i,j,k] = 1
+                if i == prim.n_periods-post
+                    firms_export_capital[i_mod,j,k] = 1
                 end
             end
         end
     end
 
-    return firms_export_decisions, firms_labor_decisions, firms_capital_decisions, firms_sales_non_exporter, firms_sales, firms_export_sales
+    return firms_export_decisions, firms_sales, firms_export_sales, firms_sunk_cost_spending, firms_profits, firms_export_capital
 
 end
 
