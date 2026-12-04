@@ -1255,7 +1255,7 @@ function export_experience_experiment(prim::Primitives, res::Results, filename::
 
     for k = 1:n_sims
         Random.seed!(k)
-        for i = 2:n_periods_experiment+100
+        for i = 2:n_periods_experiment
 
             i_mod = i % 100
             if i_mod == 0
@@ -1290,12 +1290,6 @@ function export_experience_experiment(prim::Primitives, res::Results, filename::
                     firms_export_capital[i_mod,j,k] = n_prev_ex
                     firms_sunk_cost_spending[i_mod,j,k] = (1-res.prev_ex_grid[floor(Int, firms_export_capital[i_mod_minus_1,j,k])])*res.FC_0
                 end
-                
-                firms_labor_decisions[i,j,k] = normal_n_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i-1,j,k])]
-                firms_sales_non_exporter[i,j,k] = domestic_revenue(prim, res, [firms_labor_decisions[i,j,k] firms_capital_decisions[i,j,k] firms_export_decisions[i,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
-                firms_sales[i,j,k] = total_revenue(prim, res, [firms_labor_decisions[i,j,k] firms_capital_decisions[i,j,k] firms_export_decisions[i,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
-                firms_export_sales[i,j,k] = export_revenue(prim, res, [firms_labor_decisions[i,j,k] firms_capital_decisions[i,j,k] firms_export_decisions[i,j,k] ϵ_grid[ϵ_index] Q_grid[Q_index]])
-
 
                 firms_labor_decisions[i_mod,j,k] = normal_n_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
                 firms_capital_decisions[i_mod,j,k] = normal_k_func[Q_index, ϵ_index, floor(Int,firms_export_capital[i_mod_minus_1,j,k])]
